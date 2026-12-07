@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Signature Holdings - Daily Sales Summary</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .form-section { @apply bg-white p-6 rounded-lg shadow-md mb-6; }
+        .form-label { @apply block text-sm font-medium text-gray-700 mb-1; }
+        .form-input, .form-select { @apply mt-1 block w-full py-2 px-3 border border-gray-300 bg-white rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm; }
+        .readonly-input { @apply bg-gray-100 cursor-not-allowed; }
+        .btn { @apply py-2 px-4 rounded-md font-semibold text-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 transition-colors duration-200; }
+        .btn-primary { @apply bg-indigo-600 hover:bg-indigo-700 focus:ring-indigo-500; }
+        .btn-secondary { @apply bg-gray-600 hover:bg-gray-700 focus:ring-gray-500; }
+        .expense-item { @apply flex items-center justify-between p-2 bg-gray-50 rounded-md; }
+        
+        /* Form disabled styles */
+        .form-locked .form-input,
+        .form-locked .form-select,
+        .form-locked #addExpenseBtn,
+        .form-locked .remove-expense-btn,
+        .form-locked #submitBtn {
+            @apply bg-gray-100 cursor-not-allowed opacity-70 pointer-events-none;
+        }
+        .form-locked .remove-expense-btn {
+             @apply text-gray-400;
+        }
+
+        /* On-Screen Report Styles */
+        .report-container {
+            width: 210mm;
+            min-height: 297mm;
+            padding: 20mm;
+            margin: 1rem auto;
+            border: 1px #D1D5DB solid;
+            background: white;
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.1);
+        }
+        .report-header { text-align: center; margin-bottom: 2rem; border-bottom: 2px solid #1a202c; padding-bottom: 1rem; }
+        .report-section { margin-bottom: 1.5rem; break-inside: avoid; }
+        .report-table { width: 100%; border-collapse: collapse; }
+        .report-table th, .report-table td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        .report-table th { background-color: #f2f2f2; }
+        .report-summary { margin-top: 2rem; padding-top: 1rem; border-top: 2px solid #1a202c; text-align: right; }
+
+        /* Notification Toast Styles */
+        .toast {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 1rem 1.5rem;
+            border-radius: 0.5rem;
+            color: white;
+            z-index: 9999;
+            opacity: 0;
+            transform: translateY(-20px);
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            pointer-events: none; /* Prevent clicks when hidden */
+        }
+        .toast.show {
+            opacity: 1;
+            transform: translateY(0);
+            pointer-events: auto; /* Allow clicks when visible */
+        }
+        .toast.success { background-color: #10B981; } /* Tailwind green-500 */
+        .toast.error { background-color: #EF4444; } /* Tailwind red-500 */
+
+        /* Print-Specific Styles */
+        @media print {
+            @page {
+                size: A4;
+                margin: 20mm;
+            }
+            body * {
+                visibility: hidden;
+            }
+            #report-modal, #report-modal * {
+                visibility: visible;
+            }
+            #report-modal {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                height: 100%;
+                background: none;
+                padding: 0;
+                overflow: visible;
+            }
+            #report-modal > div {
+                box-shadow: none;
+            }
+            #report-controls {
+                display: none;
+            }
+            .report-container {
+                width: 100%;
+                min-height: auto;
+                margin: 0;
+                padding: 0;
+                border: none;
+                box-shadow: none;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+    <!-- Notification Toast -->
+    <div id="notification-toast" class="toast"></div>
+
+    <!-- Login Page -->
+    <div id="login-page" class="flex items-center justify-center min-h-screen">
+        <div class="w-full max-w-md p-8 space-y-6 bg-white rounded-lg shadow-md">
+            <header class="text-center">
+                <h1 class="text-3xl font-bold text-gray-800">Signature Holdings</h1>
+                <p class="text-md text-gray-600">Sales Summary Login</p>
+            </header>
+            <form id="login-form" class="space-y-6">
+                <div>
+                    <label for="user-select" class="form-label">Select User</label>
+                    <select id="user-select" class="form-select">
+                        <option>Chamara</option>
+                        <option>Super User</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="password" class="form-label">Password</label>
+                    <input type="password" id="password" class="form-input" required>
+                </div>
+                <p id="login-error" class="text-red-500 text-sm hidden">Invalid password. Please try again.</p>
+                <button type="submit" class="w-full btn btn-primary">Login</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main App Page -->
+    <div id="app-page" class="hidden">
+        <nav class="bg-white shadow-md">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between h-16">
+                    <div class="flex items-center">
+                        <span class="text-xl font-bold text-gray-800">Signature Holdings</span>
+                    </div>
+                    <div class="flex items-center">
+                        <div id="admin-tabs" class="hidden sm:ml-6 sm:flex sm:space-x-8">
+                            <a href="#" id="new-summary-tab" class="border-indigo-500 text-gray-900 inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium">New Summary</a>
+                            <a href="#" id="old-summaries-tab" class="border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium">Old Summaries</a>
+                        </div>
+                         <button id="logout-btn" class="ml-4 btn btn-secondary">Logout</button>
+                    </div>
+                </div>
+            </div>
+        </nav>
+
+        <div id="new-summary-view" class="p-4 sm:p-6 md:p-8">
+            <div class="max-w-4xl mx-auto">
+                 <header class="text-center mb-8">
+                    <h1 class="text-2xl font-bold text-gray-800">Daily Sales Summary</h1>
+                    <p id="form-lock-status" class="text-sm text-red-500 font-semibold mt-1 hidden">Editing for this date is locked.</p>
+                 </header>
+                <main id="main-form">
+                    <div class="form-section">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div><label for="date" class="form-label">Date</label><input type="date" id="date" class="form-input"></div>
+                            <div><label for="salesAgent" class="form-label">Sales Agent Name</label><select id="salesAgent" class="form-select"><option>Chamara</option><option>Super User</option></select></div>
+                        </div>
+                    </div>
+                    <div class="form-section">
+                        <h2 class="text-xl font-semibold text-gray-800 mb-4 border-b pb-2">Sales & Earnings</h2>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div><label for="totalSales" class="form-label">Total Sales</label><input type="number" id="totalSales" placeholder="0.00" class="form-input text-right"></div>
+                            <div><label for="totalEarnings" class="form-label">Total Earnings</label><input type="number" id="totalEarnings" placeholder="0.00" class="form-input text-right"></div>
+                            <div><label for="chequesCollected" class="form-label">No of Cheques Collected</label><input type="number" id="chequesCollected" placeholder="0" class="form-input text-right"></div>
+                            <div><label for="chequesSum" class="form-label">Total Sum of Cheques</label><input type="number" id="chequesSum" placeholder="0.00" class="form-input text-right"></div>
+                            <div class="md:col-span-2"><label for="cashCollected" class="form-label">Total Cash Collected</label><input type="number" id="cashCollected" placeholder="0.00" class="form-input text-right readonly-input" readonly></div>
+                        </div>
+                    </div>
+                    <div class="form-section">
+                        <h2 class="text-xl font-semibold text-gray-800 mb-4 border-b pb-2">Cash Management</h2>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div><label for="cashDeposited" class="form-label">Cash Deposited</label><input type="number" id="cashDeposited" placeholder="0.00" class="form-input text-right"></div>
+                            <div><label for="bank" class="form-label">Bank</label><select id="bank" class="form-select"><option>Peoples Bank</option><option>NTB</option></select></div>
+                            <div class="md:col-span-2"><label for="driverSalary" class="form-label">Driver's Salary</label><input type="number" id="driverSalary" placeholder="0.00" class="form-input text-right"></div>
+                        </div>
+                    </div>
+                    <div class="form-section">
+                        <h2 class="text-xl font-semibold text-gray-800 mb-4 border-b pb-2">Expenses</h2>
+                        <div class="flex flex-col sm:flex-row gap-4 items-end mb-4">
+                            <div class="flex-grow w-full"><label for="expenseItem" class="form-label">Expense Item</label><select id="expenseItem" class="form-select"><option>Highway</option><option>Fuel</option><option>Parking</option><option>Repair</option><option>Labour</option><option value="other">Other...</option></select></div>
+                            <div id="otherExpenseWrapper" class="flex-grow w-full hidden"><label for="otherExpenseName" class="form-label">Other Expense Name</label><input type="text" id="otherExpenseName" placeholder="Specify item" class="form-input"></div>
+                            <div class="flex-grow w-full"><label for="expenseAmount" class="form-label">Amount</label><input type="number" id="expenseAmount" placeholder="0.00" class="form-input text-right"></div>
+                            <button id="addExpenseBtn" class="btn btn-primary w-full sm:w-auto whitespace-nowrap">Add Expense</button>
+                        </div>
+                        <div id="expenseList" class="space-y-2"></div>
+                        <div class="text-right mt-4 font-semibold text-gray-800">Total Expenses: <span id="totalExpenses">LKR 0.00</span></div>
+                    </div>
+                    <div class="bg-indigo-600 text-white p-6 rounded-lg shadow-lg">
+                        <div class="flex justify-between items-center"><span class="text-2xl font-bold">Purse Balance</span><span id="purseBalance" class="text-3xl font-bold">LKR 0.00</span></div>
+                    </div>
+                    <div class="mt-8 text-center"><button id="submitBtn" class="btn btn-primary w-full md:w-1/2 lg:w-1/3">Submit & Generate Report</button></div>
+                </main>
+            </div>
+        </div>
+        
+        <div id="old-summaries-view" class="hidden p-4 sm:p-6 md:p-8">
+             <div class="max-w-4xl mx-auto">
+                 <header class="text-center mb-8">
+                     <h1 class="text-2xl font-bold text-gray-800">View Old Summaries</h1>
+                 </header>
+                 <div id="summaries-list" class="bg-white p-6 rounded-lg shadow-md">
+                     <p class="text-gray-500">Loading summaries...</p>
+                 </div>
+             </div>
+        </div>
+    </div>
+
+    <!-- Report Modal -->
+    <div id="report-modal" class="fixed inset-0 bg-gray-800 bg-opacity-75 flex items-center justify-center p-4 hidden overflow-auto z-40">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-full overflow-auto">
+            <div id="report-controls" class="p-4 border-b flex justify-end gap-4">
+                <button id="print-report-btn" class="btn btn-primary">Print</button>
+                <button id="close-report-btn" class="btn btn-secondary">Close</button>
+            </div>
+            <div id="report-content" class="p-4">
+                <!-- A4 report will be generated here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirmation Modal -->
+    <div id="confirm-modal" class="fixed inset-0 bg-gray-800 bg-opacity-75 flex items-center justify-center p-4 hidden z-50">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-6">
+            <h3 id="confirm-modal-title" class="text-lg font-semibold text-gray-800 mb-4">Confirm Deletion</h3>
+            <p id="confirm-modal-body" class="text-gray-600 mb-6">Are you sure you want to delete this summary? This action cannot be undone.</p>
+            <div class="flex justify-end gap-4">
+                <button id="confirm-modal-cancel-btn" class="btn btn-secondary">Cancel</button>
+                <button id="confirm-modal-confirm-btn" class="btn bg-red-600 hover:bg-red-700 focus:ring-red-500">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        // Import Firebase functions from the latest SDK
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-firestore.js";
+
+        // --- Global Variables & Config ---
+        let app;
+        let auth;
+        let db;
+        let currentUserRole = null;
+        let isFirebaseReady = false;
+        
+        // --- Client-side User "Database" for password check ---
+        const clientSideUsers = {
+            "Super User": { pass: "helloworld123" },
+            "Chamara": { pass: "Chamara2025" }
+        };
+
+        // Firebase configuration is now hardcoded for stability
+        const firebaseConfig = {
+            apiKey: "AIzaSyBF854o-7n45vbtPQwfFCabGyid0A5OysI",
+            authDomain: "sales-summary-164c4.firebaseapp.com",
+            projectId: "sales-summary-164c4",
+            storageBucket: "sales-summary-164c4.appspot.com",
+            messagingSenderId: "928127807226",
+            appId: "1:928127807226:web:0c9b412a05e81d840a2343"
+        };
+        
+        const summariesCollectionPath = 'daily_summaries';
+
+        // --- DOM Element References ---
+        const loginPage = document.getElementById('login-page');
+        const appPage = document.getElementById('app-page');
+        const loginForm = document.getElementById('login-form');
+        const passwordInput = document.getElementById('password');
+        const loginError = document.getElementById('login-error');
+        const logoutBtn = document.getElementById('logout-btn');
+        const adminTabs = document.getElementById('admin-tabs');
+        const newSummaryTab = document.getElementById('new-summary-tab');
+        const oldSummariesTab = document.getElementById('old-summaries-tab');
+        const newSummaryView = document.getElementById('new-summary-view');
+        const oldSummariesView = document.getElementById('old-summaries-view');
+        const summariesList = document.getElementById('summaries-list');
+        const mainForm = document.getElementById('main-form');
+        const formLockStatus = document.getElementById('form-lock-status');
+        const dateInput = document.getElementById('date');
+        const salesAgentSelect = document.getElementById('salesAgent');
+        const totalSalesInput = document.getElementById('totalSales');
+        const totalEarningsInput = document.getElementById('totalEarnings');
+        const chequesCollectedInput = document.getElementById('chequesCollected');
+        const chequesSumInput = document.getElementById('chequesSum');
+        const cashCollectedInput = document.getElementById('cashCollected');
+        const cashDepositedInput = document.getElementById('cashDeposited');
+        const bankSelect = document.getElementById('bank');
+        const driverSalaryInput = document.getElementById('driverSalary');
+        const purseBalanceEl = document.getElementById('purseBalance');
+        const totalExpensesEl = document.getElementById('totalExpenses');
+        const expenseItemSelect = document.getElementById('expenseItem');
+        const otherExpenseWrapper = document.getElementById('otherExpenseWrapper');
+        const otherExpenseNameInput = document.getElementById('otherExpenseName');
+        const expenseAmountInput = document.getElementById('expenseAmount');
+        const addExpenseBtn = document.getElementById('addExpenseBtn');
+        const expenseList = document.getElementById('expenseList');
+        const submitBtn = document.getElementById('submitBtn');
+        const reportModal = document.getElementById('report-modal');
+        const reportContent = document.getElementById('report-content');
+        const printReportBtn = document.getElementById('print-report-btn');
+        const closeReportBtn = document.getElementById('close-report-btn');
+        const notificationToast = document.getElementById('notification-toast');
+        const confirmModal = document.getElementById('confirm-modal');
+        const confirmModalConfirmBtn = document.getElementById('confirm-modal-confirm-btn');
+        const confirmModalCancelBtn = document.getElementById('confirm-modal-cancel-btn');
+        const originalTitle = document.title;
+        let expenses = [];
+        let docToDeleteId = null;
+
+
+        // --- Helper & Utility Functions ---
+
+        // Shows a notification toast message.
+        function showNotification(message, isError = false) {
+            notificationToast.textContent = message;
+            notificationToast.className = 'toast show';
+            notificationToast.classList.add(isError ? 'error' : 'success');
+            setTimeout(() => {
+                notificationToast.classList.remove('show');
+            }, 3500);
+        }
+
+        // Formats a number as LKR currency.
+        const formatCurrency = (number) => {
+            const num = Number(number) || 0;
+            return 'LKR ' + new Intl.NumberFormat('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(num);
+        };
+        
+        // Returns the default date for the form based on the persona's context.
+        const getDefaultDate = () => {
+            return '2025-10-05'; // Hardcoded date for Singapore, Sunday, Oct 5, 2025
+        };
+
+        // Formats a date string for display in the report title.
+        const formatDateForFilename = (dateString) => {
+            const date = new Date(dateString + 'T00:00:00');
+            const day = date.getDate();
+            const month = date.toLocaleString('en-US', { month: 'long' });
+            const year = date.getFullYear();
+            let suffix = 'th';
+            if (day === 1 || day === 21 || day === 31) suffix = 'st';
+            else if (day === 2 || day === 22) suffix = 'nd';
+            else if (day === 3 || day === 23) suffix = 'rd';
+            return `${day}${suffix} ${month} ${year}`;
+        };
+
+
+        // --- Firebase Initialization & Authentication ---
+        async function setupFirebaseAndAuth() {
+            try {
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                
+                // Establish a baseline anonymous session for database access.
+                await signInAnonymously(auth);
+                console.log("Firebase authenticated anonymously.");
+
+                isFirebaseReady = true;
+
+            } catch (error) {
+                console.error("Firebase Initialization failed:", error);
+                showNotification("Could not connect to the database. Please try again later.", true);
+                isFirebaseReady = false;
+            }
+        }
+
+
+        // --- Application Logic ---
+        document.addEventListener('DOMContentLoaded', async () => {
+            await setupFirebaseAndAuth();
+
+            // Handle user login with a client-side password check
+            loginForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                loginError.classList.add('hidden');
+                const selectedUser = document.getElementById('user-select').value;
+                const password = passwordInput.value;
+
+                if (clientSideUsers[selectedUser] && clientSideUsers[selectedUser].pass === password) {
+                    // Password is correct, set the user role and show the app
+                    currentUserRole = { name: selectedUser, isAdmin: selectedUser === 'Super User' };
+                    initializeAppView();
+                    passwordInput.value = ''; // Clear password
+                } else {
+                    // Incorrect password
+                    loginError.textContent = "Invalid password. Please try again.";
+                    loginError.classList.remove('hidden');
+                }
+            });
+
+            // Handle user logout
+            logoutBtn.addEventListener('click', () => {
+                // Simply reset the client-side state and show the login page.
+                // No Firebase signout is needed as the base connection should persist.
+                currentUserRole = null;
+                loginPage.classList.remove('hidden');
+                appPage.classList.add('hidden');
+            });
+
+            // Initialize main app view after login
+            function initializeAppView() {
+                loginPage.classList.add('hidden');
+                appPage.classList.remove('hidden');
+                dateInput.value = getDefaultDate();
+
+                // Show tabs for all logged-in users
+                adminTabs.classList.remove('hidden');
+
+                if (currentUserRole.isAdmin) {
+                    salesAgentSelect.disabled = false;
+                    salesAgentSelect.value = 'Chamara';
+                } else {
+                    salesAgentSelect.value = currentUserRole.name;
+                    salesAgentSelect.disabled = true;
+                }
+                
+                switchTab('new');
+                loadSummaryForDate(dateInput.value, salesAgentSelect.value);
+            }
+            
+            // --- Tab Navigation ---
+            newSummaryTab.addEventListener('click', (e) => { e.preventDefault(); switchTab('new'); });
+            oldSummariesTab.addEventListener('click', (e) => { e.preventDefault(); switchTab('old'); });
+
+            function switchTab(tab) {
+                if (tab === 'new') {
+                    newSummaryView.classList.remove('hidden');
+                    oldSummariesView.classList.add('hidden');
+                    newSummaryTab.classList.add('border-indigo-500', 'text-gray-900');
+                    newSummaryTab.classList.remove('border-transparent', 'text-gray-500');
+                    oldSummariesTab.classList.add('border-transparent', 'text-gray-500');
+                    oldSummariesTab.classList.remove('border-indigo-500', 'text-gray-900');
+                } else {
+                    newSummaryView.classList.add('hidden');
+                    oldSummariesView.classList.remove('hidden');
+                    oldSummariesTab.classList.add('border-indigo-500', 'text-gray-900');
+                    oldSummariesTab.classList.remove('border-transparent', 'text-gray-500');
+                    newSummaryTab.classList.add('border-transparent', 'text-gray-500');
+                    newSummaryTab.classList.remove('border-indigo-500', 'text-gray-900');
+                    fetchAndDisplaySummaries();
+                }
+            }
+
+            // --- Form & Calculation Logic ---
+            function clearFormFields() {
+                totalSalesInput.value = '';
+                totalEarningsInput.value = '';
+                chequesSumInput.value = '';
+                chequesCollectedInput.value = '';
+                cashDepositedInput.value = '';
+                driverSalaryInput.value = '';
+                expenses = [];
+                renderExpenses();
+            }
+
+            const calculateCashCollected = () => {
+                const totalEarnings = parseFloat(totalEarningsInput.value) || 0;
+                const chequesSum = parseFloat(chequesSumInput.value) || 0;
+                const cashCollected = totalEarnings - chequesSum;
+                cashCollectedInput.value = cashCollected.toFixed(2);
+                return cashCollected;
+            };
+
+            const calculateTotalExpenses = () => {
+                const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+                totalExpensesEl.textContent = formatCurrency(total);
+                return total;
+            };
+
+            const calculatePurseBalance = () => {
+                const cashCollected = calculateCashCollected();
+                const cashDeposited = parseFloat(cashDepositedInput.value) || 0;
+                const driverSalary = parseFloat(driverSalaryInput.value) || 0;
+                const totalExpenses = calculateTotalExpenses();
+                const balance = cashCollected - cashDeposited - driverSalary - totalExpenses;
+                purseBalanceEl.textContent = formatCurrency(balance);
+            };
+
+            const inputsToWatch = [totalSalesInput, totalEarningsInput, chequesSumInput, cashDepositedInput, driverSalaryInput, chequesCollectedInput];
+            inputsToWatch.forEach(input => input.addEventListener('input', calculatePurseBalance));
+
+            // --- Expense Management ---
+            function renderExpenses() {
+                expenseList.innerHTML = '';
+                expenses.forEach((expense, index) => {
+                    const itemDiv = document.createElement('div');
+                    itemDiv.className = 'expense-item';
+                    itemDiv.innerHTML = `<span>${expense.name}</span><div class="flex items-center gap-4"><span>${formatCurrency(expense.amount)}</span><button data-index="${index}" class="remove-expense-btn text-red-500 hover:text-red-700 font-bold text-xl">&times;</button></div>`;
+                    expenseList.appendChild(itemDiv);
+                });
+                calculatePurseBalance();
+            }
+
+            addExpenseBtn.addEventListener('click', () => {
+                const amount = parseFloat(expenseAmountInput.value);
+                if (isNaN(amount) || amount <= 0) return;
+                let name = expenseItemSelect.value;
+                if (name === 'other') { name = otherExpenseNameInput.value.trim(); if (!name) return; }
+                expenses.push({ name, amount });
+                renderExpenses();
+                expenseAmountInput.value = '';
+                otherExpenseNameInput.value = '';
+                expenseItemSelect.value = expenseItemSelect.options[0].value;
+                otherExpenseWrapper.classList.add('hidden');
+            });
+            
+            expenseItemSelect.addEventListener('change', () => {
+                otherExpenseWrapper.classList.toggle('hidden', expenseItemSelect.value !== 'other');
+            });
+
+            expenseList.addEventListener('click', (e) => {
+                if (e.target.classList.contains('remove-expense-btn')) {
+                    expenses.splice(parseInt(e.target.dataset.index, 10), 1);
+                    renderExpenses();
+                }
+            });
+            
+            // --- Form Locking Logic ---
+            function checkAndLockForm() {
+                const today = getDefaultDate();
+                const selectedDate = dateInput.value;
+                const isLocked = selectedDate < today && !currentUserRole.isAdmin;
+
+                mainForm.classList.toggle('form-locked', isLocked);
+                formLockStatus.classList.toggle('hidden', !isLocked);
+
+                 // Specifically enable/disable inputs for locking, but keep date/agent selectors active
+                const fieldsToLock = mainForm.querySelectorAll('input:not(#date), #addExpenseBtn, #submitBtn');
+                fieldsToLock.forEach(el => {
+                     el.disabled = isLocked;
+                });
+                 document.querySelectorAll('.remove-expense-btn').forEach(btn => btn.disabled = isLocked);
+            }
+
+            // --- Firestore Data Loading ---
+            async function loadSummaryForDate(date, agent) {
+                if (!isFirebaseReady) {
+                    showNotification("Connecting to database...", true);
+                    return;
+                }
+                if (!date || !agent) return;
+                const docId = `${date}_${agent}`;
+                const docRef = doc(db, summariesCollectionPath, docId);
+                
+                clearFormFields();
+
+                try {
+                    const docSnap = await getDoc(docRef);
+                    if (docSnap.exists()) {
+                        const data = docSnap.data();
+                        totalSalesInput.value = data.totalSales || '';
+                        totalEarningsInput.value = data.totalEarnings || '';
+                        chequesCollectedInput.value = data.chequesCollected || '';
+                        chequesSumInput.value = data.chequesSum || '';
+                        cashDepositedInput.value = data.cashDeposited || '';
+                        bankSelect.value = data.bank || 'Peoples Bank';
+                        driverSalaryInput.value = data.driverSalary || '';
+                        expenses = data.expenses || [];
+                        renderExpenses();
+                    }
+                } catch (error) {
+                    console.error("Error loading summary: ", error);
+                    showNotification("Error loading summary for the selected date.", true);
+                } finally {
+                    checkAndLockForm();
+                }
+            }
+
+            dateInput.addEventListener('change', () => {
+                loadSummaryForDate(dateInput.value, salesAgentSelect.value);
+            });
+
+            salesAgentSelect.addEventListener('change', () => {
+                loadSummaryForDate(dateInput.value, salesAgentSelect.value);
+            });
+
+            // --- Firestore & Submission Logic ---
+            submitBtn.addEventListener('click', async () => {
+                if (!isFirebaseReady) {
+                    showNotification("Database connection not ready.", true);
+                    return;
+                }
+                const summaryData = {
+                    date: dateInput.value,
+                    salesAgent: salesAgentSelect.value,
+                    totalSales: parseFloat(totalSalesInput.value) || 0,
+                    totalEarnings: parseFloat(totalEarningsInput.value) || 0,
+                    chequesCollected: parseInt(chequesCollectedInput.value) || 0,
+                    chequesSum: parseFloat(chequesSumInput.value) || 0,
+                    cashCollected: parseFloat(cashCollectedInput.value) || 0,
+                    cashDeposited: parseFloat(cashDepositedInput.value) || 0,
+                    bank: bankSelect.value,
+                    driverSalary: parseFloat(driverSalaryInput.value) || 0,
+                    expenses: expenses,
+                    totalExpenses: parseFloat(totalExpensesEl.textContent.replace(/[^\d.-]/g, '')) || 0,
+                    purseBalance: parseFloat(purseBalanceEl.textContent.replace(/[^\d.-]/g, '')) || 0,
+                };
+                
+                const docId = `${summaryData.date}_${summaryData.salesAgent}`;
+                try {
+                    await setDoc(doc(db, summariesCollectionPath, docId), summaryData, { merge: true });
+                    showNotification('Summary saved successfully!');
+                    generateReport(summaryData);
+                } catch (error) {
+                    console.error("Error saving document: ", error);
+                    showNotification('Error saving summary. See console for details.', true);
+                }
+            });
+
+            // --- Report Generation ---
+            function generateReport(data) {
+                const formattedDate = formatDateForFilename(data.date);
+                document.title = `Sales Summary – ${formattedDate} - ${data.salesAgent}`;
+
+                let expensesHtml = data.expenses.map(exp => `<tr><td>${exp.name}</td><td class="text-right">${formatCurrency(exp.amount)}</td></tr>`).join('');
+                if (!data.expenses || data.expenses.length === 0) expensesHtml = '<tr><td colspan="2">No expenses recorded.</td></tr>';
+
+                reportContent.innerHTML = `
+                    <div class="report-container">
+                        <div class="report-header">
+                            <h1 class="text-3xl font-bold">Signature Holdings</h1>
+                            <p class="text-lg font-semibold">Official Daily Sales Summary</p>
+                        </div>
+                        <div class="report-section">
+                            <p><strong>Date:</strong> ${data.date}</p>
+                            <p><strong>Sales Agent:</strong> ${data.salesAgent}</p>
+                        </div>
+                        <div class="report-section">
+                            <h2 class="text-xl font-semibold mb-2">Sales & Earnings</h2>
+                            <table class="report-table">
+                                <tr><td>Total Sales</td><td class="text-right">${formatCurrency(data.totalSales)}</td></tr>
+                                <tr><td>Total Earnings</td><td class="text-right">${formatCurrency(data.totalEarnings)}</td></tr>
+                                <tr><td>No of Cheques</td><td class="text-right">${data.chequesCollected}</td></tr>
+                                <tr><td>Total Cheque Value</td><td class="text-right">${formatCurrency(data.chequesSum)}</td></tr>
+                                <tr><td><strong>Total Cash Collected</strong></td><td class="text-right"><strong>${formatCurrency(data.cashCollected)}</strong></td></tr>
+                            </table>
+                        </div>
+                        <div class="report-section">
+                            <h2 class="text-xl font-semibold mb-2">Cash Management</h2>
+                            <table class="report-table">
+                                <tr><td>Cash Deposited to ${data.bank}</td><td class="text-right">${formatCurrency(data.cashDeposited)}</td></tr>
+                                <tr><td>Driver's Salary</td><td class="text-right">${formatCurrency(data.driverSalary)}</td></tr>
+                            </table>
+                        </div>
+                        <div class="report-section">
+                            <h2 class="text-xl font-semibold mb-2">Expenses</h2>
+                            <table class="report-table">
+                                <thead><tr><th>Item</th><th class="text-right">Amount</th></tr></thead>
+                                <tbody>${expensesHtml}</tbody>
+                                <tfoot><tr><td class="font-bold">Total Expenses</td><td class="text-right font-bold">${formatCurrency(data.totalExpenses)}</td></tr></tfoot>
+                            </table>
+                        </div>
+                        <div class="report-summary">
+                            <h2 class="text-2xl font-bold">Purse Balance: ${formatCurrency(data.purseBalance)}</h2>
+                        </div>
+                    </div>
+                `;
+                reportModal.classList.remove('hidden');
+            }
+
+            printReportBtn.addEventListener('click', () => window.print());
+            closeReportBtn.addEventListener('click', () => {
+                reportModal.classList.add('hidden');
+                document.title = originalTitle; // Restore original title
+            });
+
+            // --- View Old Summaries (Admin) ---
+            async function fetchAndDisplaySummaries() {
+                if (!isFirebaseReady) {
+                    showNotification("Connecting to database...", true);
+                    return;
+                }
+                summariesList.innerHTML = '<p class="text-gray-500">Loading summaries...</p>';
+                try {
+                    let q = collection(db, summariesCollectionPath);
+
+                    // If the user is not an admin, filter summaries by their name
+                    if (!currentUserRole.isAdmin) {
+                        q = query(q, where("salesAgent", "==", currentUserRole.name));
+                    }
+
+                    const querySnapshot = await getDocs(q);
+                    if (querySnapshot.empty) {
+                        summariesList.innerHTML = '<p class="text-gray-500">No summaries found.</p>';
+                        return;
+                    }
+                    let summaries = [];
+                    querySnapshot.forEach(doc => {
+                        summaries.push(doc.data());
+                    });
+                    
+                    summaries.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+                    let html = '<div class="space-y-4">';
+                    summaries.forEach(data => {
+                        const docId = `${data.date}_${data.salesAgent}`;
+                         // Add a delete button only for admin users
+                        const deleteButtonHtml = currentUserRole.isAdmin
+                            ? `<button data-doc-id="${docId}" class="delete-summary-btn btn btn-sm bg-red-600 hover:bg-red-700 focus:ring-red-500">Delete</button>`
+                            : '';
+
+                        html += `
+                            <div class="flex justify-between items-center p-4 border rounded-md">
+                                <div>
+                                    <p class="font-semibold">${data.salesAgent} - ${data.date}</p>
+                                    <p class="text-sm text-gray-600">Purse Balance: ${formatCurrency(data.purseBalance)}</p>
+                                </div>
+                                <div class="flex gap-2">
+                                    <button data-doc-id="${docId}" class="view-summary-btn btn btn-sm btn-primary">View</button>
+                                    ${deleteButtonHtml}
+                                </div>
+                            </div>
+                        `;
+                    });
+                    html += '</div>';
+                    summariesList.innerHTML = html;
+                } catch (error) {
+                    console.error("Error fetching summaries: ", error);
+                    summariesList.innerHTML = '<p class="text-red-500">Failed to load summaries.</p>';
+                }
+            }
+            
+            summariesList.addEventListener('click', async (e) => {
+                const target = e.target;
+                if (target.classList.contains('view-summary-btn')) {
+                    if (!isFirebaseReady) return;
+                    const docId = target.dataset.docId;
+                    const docRef = doc(db, summariesCollectionPath, docId);
+                    try {
+                        const docSnap = await getDoc(docRef);
+                        if (docSnap.exists()) {
+                            generateReport(docSnap.data());
+                        } else {
+                            showNotification("Could not find summary data.", true);
+                        }
+                    } catch(error) {
+                        console.error("Error fetching single summary:", error);
+                        showNotification("Error fetching the requested summary.", true);
+                    }
+                } else if (target.classList.contains('delete-summary-btn')) {
+                    docToDeleteId = target.dataset.docId;
+                    confirmModal.classList.remove('hidden');
+                }
+            });
+
+            confirmModalCancelBtn.addEventListener('click', () => {
+                confirmModal.classList.add('hidden');
+                docToDeleteId = null;
+            });
+
+            confirmModalConfirmBtn.addEventListener('click', async () => {
+                if (docToDeleteId) {
+                    try {
+                        const docRef = doc(db, summariesCollectionPath, docToDeleteId);
+                        await deleteDoc(docRef);
+                        showNotification('Summary deleted successfully.');
+                        fetchAndDisplaySummaries(); // Refresh the list
+                    } catch (error) {
+                        console.error("Error deleting document: ", error);
+                        showNotification('Error deleting summary.', true);
+                    } finally {
+                        confirmModal.classList.add('hidden');
+                        docToDeleteId = null;
+                    }
+                }
+            });
+        });
+    </script>
+</body>
+</html>
+
+
